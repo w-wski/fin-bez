@@ -6,6 +6,7 @@ const { readSession, ledgerScope, requireAuth } = require('../auth');
 const { okres, poprzedniOkres, koniecOkresu, delta } = require('../okresy');
 const { wymagajModalnosci } = require('../wylaczniki');
 const { zapiszDostep } = require('../rejestr');
+const { CZEKA, Z_BANKU } = require('../uzgadnianie-baza');
 
 const router = express.Router();
 
@@ -74,7 +75,7 @@ router.get('/summary', summaryAuth, widgetGate, async (req, res, next) => {
          AND t.tx_date >= DATE_SUB(CONCAT(:m,'-01'), INTERVAL 5 MONTH) ${own}
        GROUP BY month, t.type ORDER BY month`, p);
     const unmatched = scope.ownOnly ? [{ n: null }] : await q(
-      `SELECT COUNT(*) AS n FROM bank_transactions WHERE ledger_id=:l AND matched_transaction_id IS NULL`, p);
+      `SELECT COUNT(*) AS n FROM ${Z_BANKU} WHERE bt.ledger_id=:l AND ${CZEKA}`, p);
     // „Zobowiązania i cele" (E4): TRANSFER poza konsumpcją — nie wchodzi ani do expenses,
     // ani do by_category, ani do balance. Grupa = korzeń (Spłaty / Cele), pozycja = liść.
     const transfers = await q(

@@ -20,6 +20,7 @@
 <link rel="stylesheet" href="css/produkty.css">
 <link rel="stylesheet" href="css/sygnal.css">
 <link rel="stylesheet" href="css/analizy.css">
+<link rel="stylesheet" href="css/import.css">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <!-- iOS nie bierze ikony ani z manifestu, ani z SVG-a: bez tej linijki „Dodaj do ekranu
@@ -186,10 +187,10 @@
     <h1 class="page-title">Import</h1>
     <div class="stack">
       <form id="impForm" class="card">
-        <label class="fld imp-plik"><span>Plik wyciągu (CSV)</span><input type="file" id="impFile" accept=".csv,text/csv" required></label>
+        <label class="fld imp-plik"><span>Wyciągi Inteligo lub CSV</span><input type="file" id="impFile" accept=".csv,.html,.htm,text/csv,text/html" multiple required></label>
         <div class="row wrap">
-          <select id="impLedger"></select>
-          <select id="impBank"><option value="">Bank: wykryj automatycznie</option>
+          <select id="impLedger" aria-label="Księga"></select>
+          <select id="impBank" aria-label="Bank"><option value="">Bank: wykryj automatycznie</option>
             <option>PKO BP</option><option>mBank</option><option>ING</option><option>Santander</option><option>Revolut</option></select>
         </div>
         <button class="btn primary" type="submit">Importuj</button>
@@ -197,6 +198,11 @@
       </form>
       <div>
         <div class="sekcja-head"><h2>Do uzgodnienia</h2><span id="unCount" class="pill"></span></div>
+        <p id="unStan" class="un-stan"></p>
+        <div class="row wrap un-akcje">
+          <button class="btn primary" type="button" id="unAuto">Połącz pewne</button>
+          <label class="btn">Wgraj decyzje<input type="file" id="unPlik" accept=".json,application/json" class="un-plik"></label>
+        </div>
         <div id="unmatched"></div>
       </div>
       <div>

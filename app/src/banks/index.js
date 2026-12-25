@@ -1,4 +1,4 @@
-// Parser wyciągów bankowych: PKO BP, mBank, ING, Santander, Revolut.
+// Parser wyciągów bankowych: Inteligo (HTML) oraz CSV z PKO BP, mBank, ING, Santander, Revolut.
 // Wzorce z prototypu Vibe Check Finance (§I architektury): heurystyka wykrywania
 // banku po nagłówkach + anty-duplikacja SHA-256.
 // Wynik znormalizowany: { transaction_date, booking_date, amount (ze znakiem),
@@ -6,6 +6,7 @@
 const crypto = require('crypto');
 const iconv = require('iconv-lite');
 const { parseCsv, guessDelimiter, parseAmount, parseDate } = require('./csv');
+const { czyInteligo, parseInteligo } = require('./inteligo');
 
 function decode(buf) {
   // Polskie banki eksportują zwykle w cp1250; Revolut/ING nowe — UTF-8.
@@ -187,19 +188,30 @@ function txHash(t, iban) {
     (t.title || '').trim().toLowerCase(),
     (t.balance === null || t.balance === undefined) ? '' : Number(t.balance).toFixed(2),
     t.booking_date || '',
+    ...(t.ref ? [t.ref] : []), // numer operacji z wyciągu, tylko gdy bank go podaje
   ].join('|');
   return crypto.createHash('sha256').update(key, 'utf8').digest('hex');
 }
 
 // Główne wejście: buffer pliku → { bank, rows: [...z hashami], errors }
 function parseBankFile(buf, opts = {}) {
+  // Inteligo wysyła iso-8859-2, a nie cp1250: w tych stronach kodowych Ą, Ś i Ź leżą gdzie indziej.
+  const html = iconv.decode(buf, 'iso-8859-2');
+  if (czyInteligo(html)) {
+    try { return wynik('Inteligo', parseInteligo(html), opts); }
+    catch (e) { return { bank: null, rows: [], errors: [e.message] }; }
+  }
   const text = decode(buf);
   const bank = opts.bank || detectBank(text);
   if (!bank || !PARSERS[bank]) {
-    return { bank: null, rows: [], errors: ['Nie rozpoznano banku — obsługiwane: PKO BP, mBank, ING, Santander, Revolut'] };
+    return { bank: null, rows: [], errors: ['Nie rozpoznano banku — obsługiwane: Inteligo, PKO BP, mBank, ING, Santander, Revolut'] };
   }
   const rows = parseCsv(text, guessDelimiter(text));
-  const parsed = PARSERS[bank](rows);
+  return wynik(bank, PARSERS[bank](rows), opts);
+}
+
+// Wspólny koniec: odrzuca wiersze bez daty/kwoty i sprzed 2026, liczy hash.
+function wynik(bank, parsed, opts) {
   const ok = [], errors = [];
   for (const t of parsed) {
     if (!t.transaction_date || t.amount === null) { errors.push(t); continue; }
