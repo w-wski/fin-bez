@@ -175,7 +175,7 @@ router.get('/produkty/drozeje', async (req, res, next) => {
     const od = czyData(req.query.od), doD = czyData(req.query.do);
     if (!od || !doD) return res.status(400).json({ error: 'bad_period' });
     const rows = await q(
-      `SELECT p.name, p.unit,
+      `SELECT * FROM (SELECT p.name, p.unit,
               ROUND(AVG(CASE WHEN r.receipt_date BETWEEN :od AND :doD
                     THEN i.value / NULLIF(i.quantity, 0) END), 2) AS teraz,
               ROUND(AVG(CASE WHEN r.receipt_date < :od
@@ -187,7 +187,7 @@ router.get('/produkty/drozeje', async (req, res, next) => {
         WHERE r.ledger_id IN (${inClause(ledgers)}) AND ${zywyParagon('r')} AND i.quantity > 0
         GROUP BY p.id
        HAVING teraz IS NOT NULL AND poprzednio IS NOT NULL AND poprzednio > 0
-        ORDER BY (teraz - poprzednio) / poprzednio DESC LIMIT 100`, { ...paramy(ledgers), od, doD });
+       ) x ORDER BY (x.teraz - x.poprzednio) / x.poprzednio DESC LIMIT 100`, { ...paramy(ledgers), od, doD });
     odnotuj(req, `${od}..${doD}`, rows.length);
     res.json({
       items: rows.map((x) => ({
