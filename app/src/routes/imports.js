@@ -57,6 +57,29 @@ async function suggestCategory(bankTx) {
   return rows[0] || null;
 }
 
+// Operacje przeniesione ze starej aplikacji (import_id NULL, styczeń-maj 2026) mają hash liczony
+// inaczej, więc tx_hash ich nie rozpozna i ten sam zakup wszedłby drugi raz. Data + kwota + saldo
+// po operacji wskazują je jednoznacznie: stary wiersz przechodzi do importu razem z powiązaniem.
+async function zapiszOperacje(t, importId, ledgerId) {
+  const p = { imp: importId, l: ledgerId, td: t.transaction_date, bd: t.booking_date,
+    a: t.amount, c: t.currency, cp: t.counterparty, ti: t.title, bal: t.balance, h: t.tx_hash,
+    w: t.wlasne ? 'WLASNE' : null };
+  if (t.balance !== null && t.balance !== undefined) {
+    const r = await q(
+      `UPDATE bank_transactions
+          SET import_id = :imp, booking_date = :bd, counterparty = :cp, title = :ti, tx_hash = :h,
+              wyjasnienie = IF(matched_transaction_id IS NULL, :w, NULL)
+        WHERE import_id IS NULL AND ledger_id = :l AND transaction_date = :td AND amount = :a
+          AND currency = :c AND balance = :bal
+        ORDER BY id LIMIT 1`, p);
+    if (r.affectedRows) return;
+  }
+  await q(
+    `INSERT INTO bank_transactions
+       (import_id, ledger_id, transaction_date, booking_date, amount, currency, counterparty, title, balance, tx_hash, wyjasnienie)
+     VALUES (:imp, :l, :td, :bd, :a, :c, :cp, :ti, :bal, :h, :w)`, p);
+}
+
 // POST /api/v1/imports/csv  (multipart: file, ledger_id?, bank?, iban?)
 // Zwraca raport: bank, dodane, duplikaty, odrzucone + propozycje uzgodnień.
 router.post('/csv', upload.single('file'), async (req, res, next) => {
@@ -103,13 +126,7 @@ router.post('/csv', upload.single('file'), async (req, res, next) => {
     let ok = 0, dup = 0, err = 0;
     for (const t of rows) {
       try {
-        await q(
-          `INSERT INTO bank_transactions
-             (import_id, ledger_id, transaction_date, booking_date, amount, currency, counterparty, title, balance, tx_hash, wyjasnienie)
-           VALUES (:imp, :l, :td, :bd, :a, :c, :cp, :ti, :bal, :h, :w)`,
-          { imp: importId, l: ledgerId, td: t.transaction_date, bd: t.booking_date,
-            a: t.amount, c: t.currency, cp: t.counterparty, ti: t.title, bal: t.balance, h: t.tx_hash,
-            w: t.wlasne ? 'WLASNE' : null });
+        await zapiszOperacje(t, importId, ledgerId);
         ok++;
       } catch (e) {
         if (e.code === 'ER_DUP_ENTRY') dup++;
@@ -236,3 +253,4 @@ router.use('/', uzgodnij); // zbiorcze uzgadnianie: /grupy, /uzgodnij, /decyzje
 router.use('/', archiwum);
 
 module.exports = router;
+module.exports.zapiszOperacje = zapiszOperacje; // eksport dla scripts/test-import-stare.js
