@@ -167,7 +167,7 @@ router.get('/drozeje', async (req, res, next) => {
     if (!z) return res.json({ items: [] });
     if (!od || !doD) return res.status(400).json({ error: 'bad_period' });
     const rows = await q(
-      `SELECT p.id, p.name, p.unit,
+      `SELECT * FROM (SELECT p.id, p.name, p.unit,
               ROUND(AVG(CASE WHEN r.receipt_date BETWEEN :od AND :doD
                     THEN i.value / NULLIF(i.quantity, 0) END), 2) AS teraz,
               ROUND(AVG(CASE WHEN r.receipt_date < :od
@@ -179,7 +179,7 @@ router.get('/drozeje', async (req, res, next) => {
         WHERE ${z.sql} AND i.quantity > 0
         GROUP BY p.id
        HAVING teraz IS NOT NULL AND poprzednio IS NOT NULL AND poprzednio > 0
-        ORDER BY (teraz - poprzednio) / poprzednio DESC LIMIT 100`, { ...z.p, od, doD });
+       ) x ORDER BY (x.teraz - x.poprzednio) / x.poprzednio DESC LIMIT 100`, { ...z.p, od, doD });
     res.json({ items: rows.map((x) => ({ ...x, teraz: liczba(x.teraz), poprzednio: liczba(x.poprzednio),
       zmiana_proc: Math.round(((Number(x.teraz) - Number(x.poprzednio)) / Number(x.poprzednio)) * 1000) / 10 })) });
   } catch (e) { next(e); }

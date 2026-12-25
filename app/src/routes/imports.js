@@ -9,6 +9,7 @@ const { ledgerScope } = require('../auth');
 const { parseBankFile } = require('../banks');
 const { zywyImport } = require('../zywe');
 const archiwum = require('./imports-archiwum');
+const uzgodnij = require('./imports-uzgodnij');
 
 const router = express.Router();
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: config.maxCsvBytes } });
@@ -20,8 +21,7 @@ const IMPORTS_DIR = process.env.IMPORTS_DIR || path.join(__dirname, '..', '..', 
 // ---------- SAMOUCZENIE KATEGORYZACJI ----------
 // System uczy się z DECYZJI Szymona: każde uzgodnienie (match/book) zapisuje wzorzec
 // kontrahenta -> kategoria do mapping_cache (hits++, confidence rośnie). Przy kolejnych
-// importach ten sam kontrahent dostaje kategorię automatycznie (sugestia w /unmatched,
-// prefill w /book). Zero LLM — czysta statystyka z realnych decyzji.
+// importach ten sam kontrahent dostaje kategorię automatycznie (prefill w /book). Zero LLM — czysta statystyka z realnych decyzji.
 function normPattern(counterparty, title) {
   const raw = `${counterparty || ''} ${title || ''}`;
   return raw.toUpperCase()
@@ -83,7 +83,7 @@ router.post('/csv', upload.single('file'), async (req, res, next) => {
     if (!bank) return res.status(422).json({ error: 'bank_not_detected', details: errors });
 
     fs.mkdirSync(IMPORTS_DIR, { recursive: true });
-    const filePath = `${fileHash}.csv`;
+    const filePath = `${fileHash}.${bank === 'Inteligo' ? 'html' : 'csv'}`;
     fs.writeFileSync(path.join(IMPORTS_DIR, filePath), req.file.buffer);
 
     let imp;
@@ -105,10 +105,11 @@ router.post('/csv', upload.single('file'), async (req, res, next) => {
       try {
         await q(
           `INSERT INTO bank_transactions
-             (import_id, ledger_id, transaction_date, booking_date, amount, currency, counterparty, title, balance, tx_hash)
-           VALUES (:imp, :l, :td, :bd, :a, :c, :cp, :ti, :bal, :h)`,
+             (import_id, ledger_id, transaction_date, booking_date, amount, currency, counterparty, title, balance, tx_hash, wyjasnienie)
+           VALUES (:imp, :l, :td, :bd, :a, :c, :cp, :ti, :bal, :h, :w)`,
           { imp: importId, l: ledgerId, td: t.transaction_date, bd: t.booking_date,
-            a: t.amount, c: t.currency, cp: t.counterparty, ti: t.title, bal: t.balance, h: t.tx_hash });
+            a: t.amount, c: t.currency, cp: t.counterparty, ti: t.title, bal: t.balance, h: t.tx_hash,
+            w: t.wlasne ? 'WLASNE' : null });
         ok++;
       } catch (e) {
         if (e.code === 'ER_DUP_ENTRY') dup++;
@@ -131,36 +132,6 @@ router.get('/', async (req, res, next) => {
        WHERE ${zywyImport('bi')}
        ORDER BY bi.id DESC LIMIT 50`);
     res.json({ imports: rows });
-  } catch (e) { next(e); }
-});
-
-// GET /api/v1/imports/unmatched?ledger=1 — bankowe bez uzgodnienia + kandydaci z księgi
-// Kandydat: wpis ręczny o tej samej kwocie ±0.01 i dacie ±3 dni (heurystyka z planu §2.4).
-router.get('/unmatched', async (req, res, next) => {
-  try {
-    const scope = ledgerScope(req.user);
-    const ledger = parseInt(req.query.ledger || 1, 10);
-    if (!scope.ledgers.includes(ledger) || scope.ownOnly) return res.status(403).json({ error: 'forbidden' });
-    const bts = await q(
-      `SELECT id, transaction_date, amount, currency, counterparty, title
-       FROM bank_transactions
-       WHERE ledger_id = :l AND matched_transaction_id IS NULL
-       ORDER BY transaction_date DESC LIMIT 200`, { l: ledger });
-    for (const bt of bts) {
-      bt.suggestion = await suggestCategory(bt); // samouczenie: kategoria z wcześniejszych decyzji
-      // Kandydat musi mieć zgodny KIERUNEK: bank -100 nie proponuje księgowego PRZYCHODU +100.
-      // TRANSFER (rata, wpłata na cel) idzie w obie strony, więc pasuje do obu znaków — bez tego
-      // wiersz bankowy raty nigdy nie dostałby kandydata i wisiałby „do uzgodnienia" na zawsze.
-      bt.candidates = await q(
-        `SELECT t.id, t.tx_date, t.type, t.amount, t.description, u.name AS user_name
-         FROM transactions t JOIN users u ON u.id = t.user_id
-         WHERE t.ledger_id = :l AND t.deleted_at IS NULL AND t.bank_tx_id IS NULL
-           AND t.type IN (IF(:a < 0, 'WYDATEK', 'PRZYCHÓD'), 'TRANSFER')
-           AND ABS(t.amount - ABS(:a)) < 0.011
-           AND ABS(DATEDIFF(t.tx_date, :d)) <= 3
-         LIMIT 5`, { l: ledger, a: bt.amount, d: bt.transaction_date });
-    }
-    res.json({ unmatched: bts });
   } catch (e) { next(e); }
 });
 
@@ -207,7 +178,7 @@ router.post('/book', async (req, res, next) => {
     const scope = ledgerScope(req.user);
     if (scope.ownOnly) return res.status(403).json({ error: 'forbidden' });
     const { bank_tx_id, category_id } = req.body || {};
-    const rows = await q('SELECT * FROM bank_transactions WHERE id = :id AND matched_transaction_id IS NULL', { id: bank_tx_id });
+    const rows = await q('SELECT * FROM bank_transactions WHERE id = :id AND matched_transaction_id IS NULL AND wyjasnienie IS NULL', { id: bank_tx_id });
     if (!rows.length || !scope.ledgers.includes(rows[0].ledger_id)) return res.status(404).json({ error: 'not_found' });
     const bt = rows[0];
     // SAMOUCZENIE: brak kategorii od użytkownika -> weź nauczoną sugestię; jawny wybór -> zapamiętaj
@@ -261,6 +232,7 @@ router.post('/book', async (req, res, next) => {
 
 // K4/K5/K10: DELETE /:id (wycofanie) i POST /:id/restore żyją w imports-archiwum.js — tu
 // tylko podpięcie, żeby ten plik nie rósł ponad limit 300 linii.
+router.use('/', uzgodnij); // zbiorcze uzgadnianie: /grupy, /uzgodnij, /decyzje
 router.use('/', archiwum);
 
 module.exports = router;

@@ -1,0 +1,25 @@
+/* Uzgadnianie wyciągu: karta kontrahenta z jedną decyzją dla wszystkich jego operacji. */
+.un-stan { margin: var(--space-2) 0; color: var(--ink-muted); font-size: var(--fs-body); line-height: 1.5; }
+.un-akcje { margin-bottom: var(--space-3); }
+.un-plik { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.btn:focus-within:has(.un-plik) { outline: 2px solid var(--focus); outline-offset: 2px; }
+#impMsg { white-space: pre-line; }
+
+.un-grupa { scroll-margin-top: 104px; display: grid; gap: var(--space-3); font-size: var(--fs-body); }
+.un-glowa { display: flex; justify-content: space-between; align-items: baseline; gap: var(--space-3); }
+.un-glowa > div { min-width: 0; overflow-wrap: anywhere; }
+.un-glowa small { display: block; color: var(--ink-muted); font-size: var(--fs-cap); }
+.un-glowa b { flex: none; font: 600 var(--num-md)/1.2 var(--mono); font-variant-numeric: tabular-nums; }
+.un-grupa b.exp { color: var(--minus); }
+.un-grupa b.inc { color: var(--plus); }
+.un-pola { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 9rem); gap: var(--space-2); }
+.un-pola select { width: 100%; min-width: 0; }
+.un-guziki { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.un-guziki .btn, .un-grupa .un-kand { min-height: 44px; }
+.un-guziki .primary { flex: 1 1 100%; }
+.un-grupa summary { min-height: 44px; display: flex; align-items: center; color: var(--ink-muted); cursor: pointer; }
+.un-wiersz { display: flex; align-items: center; gap: var(--space-2); min-height: 44px; font-size: var(--fs-cap); }
+.un-wiersz input, .un-pamietaj input { flex: none; width: 20px; height: 20px; min-height: 0; margin: 0; }
+.un-wiersz span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.un-wiersz b { flex: none; font-family: var(--mono); font-variant-numeric: tabular-nums; }
+.un-pamietaj { display: flex; align-items: center; gap: var(--space-2); min-height: 44px; }
